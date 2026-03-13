@@ -4,9 +4,9 @@ import React, { useState } from "react";
 import { SliceItem } from "@/types";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { markdownToCsv } from "@/utils/markdownToCsv";
+import { markdownToExcel } from "@/utils/markdownToExcel";
 
-const DEFAULT_PROMPT_OBJECT = {
+const TEMPLATE_A = {
     V: "V",
     H: "H",
     R: "R",
@@ -14,10 +14,27 @@ const DEFAULT_PROMPT_OBJECT = {
     label: "通り 常時荷重時",
 };
 
+const TEMPLATE_B = {
+    V: "C",
+    H: "null",
+    R: "My",
+    case: "Y",
+    label: "フレーム",
+};
+
+const TEMPLATE_RAW = {
+    V: "",
+    H: "",
+    R: "",
+    case: "",
+    label: "",
+};
+
 export default function ExtractPanel({ slices }: { slices: SliceItem[] }) {
-    const [promptObj, setPromptObj] = useState(DEFAULT_PROMPT_OBJECT);
+    const [selectedTemplate, setSelectedTemplate] = useState<"A" | "B" | "raw">("A");
+    const [promptObj, setPromptObj] = useState(TEMPLATE_A);
     const [prompt, setPrompt] = useState(
-        JSON.stringify(DEFAULT_PROMPT_OBJECT, null, 2)
+        JSON.stringify(TEMPLATE_A, null, 2)
     );
 
     const [isLoading, setIsLoading] = useState(false);
@@ -27,6 +44,31 @@ export default function ExtractPanel({ slices }: { slices: SliceItem[] }) {
 
     const [execTime, setExecTime] = useState<number | null>(null);
     const [rawText, setRawText] = useState<string>("");
+
+    // ---- xử lý chọn template ----
+    const handleTemplateChange = (template: "A" | "B" | "raw") => {
+        setSelectedTemplate(template);
+        
+        let newObj;
+        if (template === "A") {
+            newObj = { ...TEMPLATE_A };
+        } else if (template === "B") {
+            newObj = { ...TEMPLATE_B };
+        } else {
+            newObj = { ...TEMPLATE_RAW };
+        }
+        
+        setPromptObj(newObj);
+        
+        // Chuyển đổi empty string thành "null" cho JSON
+        const jsonObj = Object.fromEntries(
+            Object.entries(newObj).map(([key, value]) => [
+                key,
+                value === "" ? "null" : value
+            ])
+        );
+        setPrompt(JSON.stringify(jsonObj, null, 2));
+    };
 
     // ---- cập nhật field trong form ----
     const updateField = (key: keyof typeof promptObj, value: string) => {
@@ -123,22 +165,24 @@ export default function ExtractPanel({ slices }: { slices: SliceItem[] }) {
         }
     };
 
-    // ---- tải CSV ----
-    const handleDownloadCsv = () => {
+    // ---- tải Excel ----
+    const handleDownloadExcel = () => {
         if (!rawText) return;
 
-        const csv = markdownToCsv(rawText);
-        if (!csv) {
+        const excelData = markdownToExcel(rawText, promptObj);
+        if (!excelData) {
             alert("Không tìm thấy bảng markdown hợp lệ trong raw_text.");
             return;
         }
 
-        const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+        const blob = new Blob([excelData], { 
+            type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" 
+        });
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
 
         a.href = url;
-        a.download = "ocr_result.csv";
+        a.download = "ocr_result.xlsx";
 
         document.body.appendChild(a);
         a.click();
@@ -159,6 +203,48 @@ export default function ExtractPanel({ slices }: { slices: SliceItem[] }) {
             >
                 Bước 3: Nhập mẫu và tiến hành trích xuất OCR
             </p>
+
+            {/* Template Selector */}
+            <div style={{ marginBottom: 16 }}>
+                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+                    Chọn Template
+                </div>
+                <div style={{ display: "flex", gap: 10 }}>
+                    <label style={{ display: "flex", alignItems: "center", cursor: "pointer" }}>
+                        <input
+                            type="radio"
+                            name="template"
+                            value="A"
+                            checked={selectedTemplate === "A"}
+                            onChange={() => handleTemplateChange("A")}
+                            style={{ marginRight: 5 }}
+                        />
+                        <span style={{ fontSize: 13 }}>Template ASCAL</span>
+                    </label>
+                    <label style={{ display: "flex", alignItems: "center", cursor: "pointer" }}>
+                        <input
+                            type="radio"
+                            name="template"
+                            value="B"
+                            checked={selectedTemplate === "B"}
+                            onChange={() => handleTemplateChange("B")}
+                            style={{ marginRight: 5 }}
+                        />
+                        <span style={{ fontSize: 13 }}>Template NBUS</span>
+                    </label>
+                    <label style={{ display: "flex", alignItems: "center", cursor: "pointer" }}>
+                        <input
+                            type="radio"
+                            name="template"
+                            value="raw"
+                            checked={selectedTemplate === "raw"}
+                            onChange={() => handleTemplateChange("raw")}
+                            style={{ marginRight: 5 }}
+                        />
+                        <span style={{ fontSize: 13 }}>Raw (Tự điền)</span>
+                    </label>
+                </div>
+            </div>
 
             {/* Form nhập prompt */}
             <div style={{ marginBottom: 16 }}>
@@ -208,8 +294,7 @@ export default function ExtractPanel({ slices }: { slices: SliceItem[] }) {
 
                     <div style={{ marginTop: 10 }}>
                         <label>Case</label>
-                        <input
-                            type="text"
+                        <select
                             value={
                                 promptObj.case === "null" ? "" : promptObj.case
                             }
@@ -218,7 +303,12 @@ export default function ExtractPanel({ slices }: { slices: SliceItem[] }) {
                             }
                             className="input"
                             style={inputStyle}
-                        />
+                        >
+                            <option value="">--Chọn--</option>
+                            <option value="Y">Y</option>
+                            <option value="X">X</option>
+                            <option value="Cả 2">Cả 2</option>
+                        </select>
                     </div>
                 </div>
 
@@ -342,11 +432,11 @@ export default function ExtractPanel({ slices }: { slices: SliceItem[] }) {
 
                     <button
                         type="button"
-                        onClick={handleDownloadCsv}
+                        onClick={handleDownloadExcel}
                         disabled={!rawText}
                         style={buttonCsv(!!rawText)}
                     >
-                        Tải CSV
+                        Tải Excel
                     </button>
                 </div>
 

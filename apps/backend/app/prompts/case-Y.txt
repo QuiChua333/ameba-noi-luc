@@ -70,6 +70,18 @@ Each X-label has its own column.
 Never merge or correct missing labels.
 If a diagram has fewer X-labels than others, still place `"null"` in missing positions.
 
+### HARD RULE 6 — Mark Low-Confidence OCR Values
+
+When extracting numeric values, if you encounter:
+
+* Blurry or unclear text in the image
+* Low OCR recognition confidence
+* Ambiguous or partially obscured numbers
+
+Then mark that value by wrapping it in **bold** (e.g., **-12.3**) to indicate uncertainty.
+
+If the value is completely unreadable, output `"null"` instead.
+
 
 =============================================================
 
@@ -101,6 +113,7 @@ Example structure (labels are just examples):
 Each cell must contain either:
 
 * a numeric value extracted via `$VERTICAL_KEY`, or
+* a numeric value wrapped in **bold** (e.g., **-12.3**) if the OCR confidence is low or the text is blurry, or
 * `"null"`.
 
 
@@ -113,6 +126,7 @@ Same structure and ordering (sorted Y and X) as Table 1.
 
 Same structure and ordering.
 If `$SHEAR_KEY` = `"null"`, all cells MUST be `"null"`.
+Otherwise, apply the same bold-marking rule for low-confidence values.
 
 =============================================================
 
