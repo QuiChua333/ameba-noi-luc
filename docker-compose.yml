@@ -1,0 +1,29 @@
+services:
+  backend:
+    build:
+      context: ./apps/backend
+      dockerfile: Dockerfile
+    container_name: structural-diagram-backend
+    environment:
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+      GEMINI_MODEL_NAME: ${GEMINI_MODEL_NAME:-gemini-3-flash-preview}
+      GEMINI_BATCH_SIZE: ${GEMINI_BATCH_SIZE:-10}
+      GEMINI_SINGLE_BATCH_THRESHOLD: ${GEMINI_SINGLE_BATCH_THRESHOLD:-10}
+    ports:
+      - "${BACKEND_PORT:-8123}:8123"
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./apps/frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8123}
+    container_name: structural-diagram-frontend
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8123}
+    depends_on:
+      - backend
+    ports:
+      - "${FRONTEND_PORT:-3003}:3000"
+    restart: unless-stopped

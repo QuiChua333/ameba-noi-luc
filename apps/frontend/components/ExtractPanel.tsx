@@ -1,40 +1,95 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { SliceItem } from "@/types";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { markdownToExcel } from "@/utils/markdownToExcel";
 
-const TEMPLATE_A = {
-    V: "V",
-    H: "H",
-    R: "R",
-    case: "Y",
-    label: "通り 常時荷重時",
+type CaseType = "Y" | "X";
+type TemplateType = "ASCAL" | "NBUS" | "raw";
+
+type PromptFormState = {
+    N: string;
+    shear: string;
+    moment: string;
+    label: string;
 };
 
-const TEMPLATE_B = {
-    V: "C",
-    H: "null",
-    R: "My",
-    case: "Y",
-    label: "フレーム",
+const CASE_FIELD_KEYS: Record<CaseType, { shear: "Qx" | "Qy"; moment: "Mx" | "My" }> = {
+    Y: { shear: "Qx", moment: "Mx" },
+    X: { shear: "Qy", moment: "My" },
 };
 
-const TEMPLATE_RAW = {
-    V: "",
-    H: "",
-    R: "",
-    case: "",
-    label: "",
+const TEMPLATE_DEFAULTS: Record<CaseType, Record<"ASCAL" | "NBUS", PromptFormState>> = {
+    Y: {
+        ASCAL: {
+            N: "V",
+            shear: "H",
+            moment: "R",
+            label: "通り 常時荷重時",
+        },
+        NBUS: {
+            N: "C",
+            shear: "null",
+            moment: "My",
+            label: "フレーム",
+        },
+    },
+    X: {
+        ASCAL: {
+            N: "V",
+            shear: "H",
+            moment: "R",
+            label: "通り 常時荷重時",
+        },
+        NBUS: {
+            N: "V",
+            shear: "null",
+            moment: "Mx",
+            label: "通り 常時荷重時",
+        },
+    },
 };
+
+function normalizeValue(value: string): string {
+    return value.trim() === "" ? "null" : value.trim();
+}
+
+function toInputValue(value: string): string {
+    return value === "null" ? "" : value;
+}
+
+function buildDefaultForm(caseType: CaseType, template: TemplateType): PromptFormState {
+    if (template === "raw") {
+        return {
+            N: "",
+            shear: "",
+            moment: "",
+            label: "",
+        };
+    }
+
+    return { ...TEMPLATE_DEFAULTS[caseType][template] };
+}
+
+function buildPromptPreview(state: PromptFormState, caseType: CaseType) {
+    const keys = CASE_FIELD_KEYS[caseType];
+
+    return {
+        N: normalizeValue(state.N),
+        [keys.shear]: normalizeValue(state.shear),
+        [keys.moment]: normalizeValue(state.moment),
+        case: caseType,
+        label: normalizeValue(state.label),
+    };
+}
 
 export default function ExtractPanel({ slices }: { slices: SliceItem[] }) {
-    const [selectedTemplate, setSelectedTemplate] = useState<"A" | "B" | "raw">("A");
-    const [promptObj, setPromptObj] = useState(TEMPLATE_A);
-    const [prompt, setPrompt] = useState(
-        JSON.stringify(TEMPLATE_A, null, 2)
+    const [selectedCase, setSelectedCase] = useState<CaseType>("Y");
+    const [selectedTemplate, setSelectedTemplate] = useState<TemplateType>("ASCAL");
+    const [promptForm, setPromptForm] = useState<PromptFormState>(() =>
+        buildDefaultForm("Y", "ASCAL")
     );
 
     const [isLoading, setIsLoading] = useState(false);
@@ -44,43 +99,43 @@ export default function ExtractPanel({ slices }: { slices: SliceItem[] }) {
 
     const [execTime, setExecTime] = useState<number | null>(null);
     const [rawText, setRawText] = useState<string>("");
+    const [batchInfo, setBatchInfo] = useState<{ numBatches?: number; numFiles?: number } | null>(null);
+
+    const promptPreview = useMemo(
+        () => JSON.stringify(buildPromptPreview(promptForm, selectedCase), null, 2),
+        [promptForm, selectedCase]
+    );
+
+    const dynamicFieldKeys = CASE_FIELD_KEYS[selectedCase];
+
+    const excelConfig = useMemo(
+        () => ({
+            N: normalizeValue(promptForm.N),
+            shear: normalizeValue(promptForm.shear),
+            moment: normalizeValue(promptForm.moment),
+            case: selectedCase,
+            label: normalizeValue(promptForm.label),
+        }),
+        [promptForm, selectedCase]
+    );
+
+    const handleCaseChange = (caseType: CaseType) => {
+        setSelectedCase(caseType);
+        setPromptForm(buildDefaultForm(caseType, selectedTemplate));
+    };
 
     // ---- xử lý chọn template ----
-    const handleTemplateChange = (template: "A" | "B" | "raw") => {
+    const handleTemplateChange = (template: TemplateType) => {
         setSelectedTemplate(template);
-        
-        let newObj;
-        if (template === "A") {
-            newObj = { ...TEMPLATE_A };
-        } else if (template === "B") {
-            newObj = { ...TEMPLATE_B };
-        } else {
-            newObj = { ...TEMPLATE_RAW };
-        }
-        
-        setPromptObj(newObj);
-        
-        // Chuyển đổi empty string thành "null" cho JSON
-        const jsonObj = Object.fromEntries(
-            Object.entries(newObj).map(([key, value]) => [
-                key,
-                value === "" ? "null" : value
-            ])
-        );
-        setPrompt(JSON.stringify(jsonObj, null, 2));
+        setPromptForm(buildDefaultForm(selectedCase, template));
     };
 
     // ---- cập nhật field trong form ----
-    const updateField = (key: keyof typeof promptObj, value: string) => {
-        const val = value.trim() === "" ? "null" : value.trim();
-
-        const newObj = {
-            ...promptObj,
-            [key]: val,
-        };
-
-        setPromptObj(newObj);
-        setPrompt(JSON.stringify(newObj, null, 2));
+    const updateField = (key: keyof PromptFormState, value: string) => {
+        setPromptForm((prev) => ({
+            ...prev,
+            [key]: value,
+        }));
     };
 
     // ---- gọi backend ----
@@ -91,6 +146,7 @@ export default function ExtractPanel({ slices }: { slices: SliceItem[] }) {
         setError(null);
         setExecTime(null);
         setRawText("");
+        setBatchInfo(null);
 
         if (downloadUrl) {
             URL.revokeObjectURL(downloadUrl);
@@ -100,7 +156,7 @@ export default function ExtractPanel({ slices }: { slices: SliceItem[] }) {
         try {
             const formData = new FormData();
 
-            formData.append("prompt", prompt.trim());
+            formData.append("prompt", promptPreview);
 
             await Promise.all(
                 slices.map(async (s) => {
@@ -121,7 +177,21 @@ export default function ExtractPanel({ slices }: { slices: SliceItem[] }) {
             });
 
             if (!res.ok) {
-                throw new Error(`API trả về mã lỗi ${res.status}`);
+                const errorDetail = await res.text();
+
+                // Handle specific rate limit errors
+                if (res.status === 500 && errorDetail.includes("quota exceeded")) {
+                    throw new Error(
+                        "Gemini API quota exceeded. Please wait a moment before trying again, " +
+                        "or consider using fewer images at once."
+                    );
+                } else if (res.status === 500 && errorDetail.includes("rate limit")) {
+                    throw new Error(
+                        "Gemini API rate limit exceeded. Please wait a few moments before trying again."
+                    );
+                }
+
+                throw new Error(`API trả về mã lỗi ${res.status}: ${errorDetail}`);
             }
 
             let data: any;
@@ -139,6 +209,14 @@ export default function ExtractPanel({ slices }: { slices: SliceItem[] }) {
                 setRawText(data.raw_text);
             } else {
                 setRawText("");
+            }
+
+            // Extract batch info
+            if (data?.num_batches && data?.num_files) {
+                setBatchInfo({
+                    numBatches: data.num_batches,
+                    numFiles: data.num_files
+                });
             }
 
             const jsonString = JSON.stringify(data, null, 2);
@@ -169,14 +247,17 @@ export default function ExtractPanel({ slices }: { slices: SliceItem[] }) {
     const handleDownloadExcel = () => {
         if (!rawText) return;
 
-        const excelData = markdownToExcel(rawText, promptObj);
+        const excelData = markdownToExcel(rawText, excelConfig);
         if (!excelData) {
             alert("Không tìm thấy bảng markdown hợp lệ trong raw_text.");
             return;
         }
 
-        const blob = new Blob([excelData], { 
-            type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" 
+        const excelBuffer = new ArrayBuffer(excelData.byteLength);
+        new Uint8Array(excelBuffer).set(excelData);
+
+        const blob = new Blob([excelBuffer], {
+            type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         });
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
@@ -207,6 +288,36 @@ export default function ExtractPanel({ slices }: { slices: SliceItem[] }) {
             {/* Template Selector */}
             <div style={{ marginBottom: 16 }}>
                 <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+                    Chọn Case
+                </div>
+                <div style={{ display: "flex", gap: 12 }}>
+                    <label style={{ display: "flex", alignItems: "center", cursor: "pointer" }}>
+                        <input
+                            type="radio"
+                            name="case"
+                            value="Y"
+                            checked={selectedCase === "Y"}
+                            onChange={() => handleCaseChange("Y")}
+                            style={{ marginRight: 5 }}
+                        />
+                        <span style={{ fontSize: 13 }}>Case Y</span>
+                    </label>
+                    <label style={{ display: "flex", alignItems: "center", cursor: "pointer" }}>
+                        <input
+                            type="radio"
+                            name="case"
+                            value="X"
+                            checked={selectedCase === "X"}
+                            onChange={() => handleCaseChange("X")}
+                            style={{ marginRight: 5 }}
+                        />
+                        <span style={{ fontSize: 13 }}>Case X</span>
+                    </label>
+                </div>
+            </div>
+
+            <div style={{ marginBottom: 16 }}>
+                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
                     Chọn Template
                 </div>
                 <div style={{ display: "flex", gap: 10 }}>
@@ -214,9 +325,9 @@ export default function ExtractPanel({ slices }: { slices: SliceItem[] }) {
                         <input
                             type="radio"
                             name="template"
-                            value="A"
-                            checked={selectedTemplate === "A"}
-                            onChange={() => handleTemplateChange("A")}
+                            value="ASCAL"
+                            checked={selectedTemplate === "ASCAL"}
+                            onChange={() => handleTemplateChange("ASCAL")}
                             style={{ marginRight: 5 }}
                         />
                         <span style={{ fontSize: 13 }}>Template ASCAL</span>
@@ -225,9 +336,9 @@ export default function ExtractPanel({ slices }: { slices: SliceItem[] }) {
                         <input
                             type="radio"
                             name="template"
-                            value="B"
-                            checked={selectedTemplate === "B"}
-                            onChange={() => handleTemplateChange("B")}
+                            value="NBUS"
+                            checked={selectedTemplate === "NBUS"}
+                            onChange={() => handleTemplateChange("NBUS")}
                             style={{ marginRight: 5 }}
                         />
                         <span style={{ fontSize: 13 }}>Template NBUS</span>
@@ -260,55 +371,36 @@ export default function ExtractPanel({ slices }: { slices: SliceItem[] }) {
                     }}
                 >
                     <div>
-                        <label>V</label>
+                        <label>N</label>
                         <input
                             type="text"
-                            value={promptObj.V === "null" ? "" : promptObj.V}
-                            onChange={(e) => updateField("V", e.target.value)}
+                            value={toInputValue(promptForm.N)}
+                            onChange={(e) => updateField("N", e.target.value)}
                             className="input"
                             style={inputStyle}
                         />
                     </div>
 
                     <div>
-                        <label>H</label>
+                        <label>{dynamicFieldKeys.shear}</label>
                         <input
                             type="text"
-                            value={promptObj.H === "null" ? "" : promptObj.H}
-                            onChange={(e) => updateField("H", e.target.value)}
+                            value={toInputValue(promptForm.shear)}
+                            onChange={(e) => updateField("shear", e.target.value)}
                             className="input"
                             style={inputStyle}
                         />
                     </div>
 
                     <div>
-                        <label>R</label>
+                        <label>{dynamicFieldKeys.moment}</label>
                         <input
                             type="text"
-                            value={promptObj.R === "null" ? "" : promptObj.R}
-                            onChange={(e) => updateField("R", e.target.value)}
+                            value={toInputValue(promptForm.moment)}
+                            onChange={(e) => updateField("moment", e.target.value)}
                             className="input"
                             style={inputStyle}
                         />
-                    </div>
-
-                    <div style={{ marginTop: 10 }}>
-                        <label>Case</label>
-                        <select
-                            value={
-                                promptObj.case === "null" ? "" : promptObj.case
-                            }
-                            onChange={(e) =>
-                                updateField("case", e.target.value)
-                            }
-                            className="input"
-                            style={inputStyle}
-                        >
-                            <option value="">--Chọn--</option>
-                            <option value="Y">Y</option>
-                            <option value="X">X</option>
-                            <option value="Cả 2">Cả 2</option>
-                        </select>
                     </div>
                 </div>
 
@@ -316,9 +408,7 @@ export default function ExtractPanel({ slices }: { slices: SliceItem[] }) {
                     <label>Label</label>
                     <input
                         type="text"
-                        value={
-                            promptObj.label === "null" ? "" : promptObj.label
-                        }
+                        value={toInputValue(promptForm.label)}
                         onChange={(e) => updateField("label", e.target.value)}
                         className="input"
                         style={inputStyle}
@@ -327,7 +417,7 @@ export default function ExtractPanel({ slices }: { slices: SliceItem[] }) {
 
                 {/* JSON hiển thị (read only) */}
                 <textarea
-                    value={prompt}
+                    value={promptPreview}
                     readOnly
                     rows={6}
                     style={{
@@ -369,12 +459,45 @@ export default function ExtractPanel({ slices }: { slices: SliceItem[] }) {
                 </button>
             </div>
 
-            {/* Exec time */}
-            {execTime !== null && (
+            {/* Exec time và Batch info */}
+            {(execTime !== null || batchInfo) && (
                 <div
-                    style={{ marginBottom: 12, fontSize: 13, color: "#059669" }}
+                    style={{
+                        marginBottom: 12,
+                        fontSize: 13,
+                        color: "#059669",
+                        display: "flex",
+                        gap: 16,
+                        flexWrap: "wrap"
+                    }}
                 >
-                    Thời gian thực thi: {execTime.toFixed(2)}s
+                    {execTime !== null && (
+                        <span>Thời gian thực thi: {execTime.toFixed(2)}s</span>
+                    )}
+                    {batchInfo && (
+                        <span>
+                            Đã xử lý {batchInfo.numFiles ?? 0} ảnh trong {batchInfo.numBatches ?? 0} batch
+                            {(batchInfo.numBatches ?? 0) > 1 && " (để tránh rate limit)"}
+                        </span>
+                    )}
+                </div>
+            )}
+
+            {/* Warning nếu bị split batches */}
+            {batchInfo && (batchInfo.numBatches ?? 0) > 1 && (
+                <div
+                    style={{
+                        marginBottom: 12,
+                        padding: 10,
+                        borderRadius: 8,
+                        background: "#fef3c7",
+                        border: "1px solid #fbbf24",
+                        fontSize: 13,
+                        color: "#92400e",
+                    }}
+                >
+                    ⚠️ Kết quả được xử lý qua {batchInfo.numBatches ?? 0} batch nên có thể bị tách thành nhiều bảng.
+                    Để có kết quả liền mạch, hãy giảm số ảnh xuống ≤10 hoặc liên hệ admin để tăng batch limit.
                 </div>
             )}
 

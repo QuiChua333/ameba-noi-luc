@@ -1,9 +1,11 @@
+from typing import Literal
+
 from pydantic import BaseModel
 
 
 class PromptConfig(BaseModel):
-    V: str
-    H: str
-    R: str
+    vertical_key: str
+    shear_key: str
+    moment_key: str
     label: str
-    case: str
+    case: Literal["X", "Y"]

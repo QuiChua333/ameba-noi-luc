@@ -40,6 +40,8 @@ npm run dev
 
 ```
 cd apps/backend
+python -m venv .venv
+.venv\Scripts\activate
 pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
@@ -52,4 +54,53 @@ uvicorn app.main:app --reload
 * **Backend**: Deploy separately (Docker / Cloud Run / VPS)
 
 Configure the frontend to point to the backend API via environment variables.
+
+---
+
+## Docker Setup (Recommended For New Machines)
+
+### Prerequisites
+
+* Docker Desktop (or Docker Engine + Docker Compose plugin)
+
+### 1. Create environment file
+
+From project root:
+
+```bash
+cp .env.example .env
+```
+
+Open `.env` and set at least:
+
+```env
+GEMINI_API_KEY=your_real_gemini_api_key
+```
+
+### 2. Build and start all services
+
+From project root:
+
+```bash
+docker compose up -d --build
+```
+
+### 3. Access application
+
+* Frontend: `http://localhost:3000`
+* Backend: `http://localhost:8123`
+
+### 4. Stop services
+
+```bash
+docker compose down
+```
+
+### Notes
+
+* Docker files are placed at root and each app folder:
+  * `docker-compose.yml` (root)
+  * `apps/backend/Dockerfile`
+  * `apps/frontend/Dockerfile`
+* Frontend uses `NEXT_PUBLIC_API_URL` from `.env` to call backend.
 

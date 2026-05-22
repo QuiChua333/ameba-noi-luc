@@ -2,9 +2,9 @@
 import * as XLSX from 'xlsx';
 
 interface ExcelConfig {
-    V: string;
-    H: string;
-    R: string;
+    N: string;
+    shear: string;
+    moment: string;
     case: string;
     label: string;
 }
@@ -44,23 +44,29 @@ function extractTables(markdown: string): {
     table2: string[][], 
     table3: string[][] 
 } {
-    // Tìm các section TABLE 1, TABLE 2, TABLE 3
-    const table1Match = markdown.match(/TABLE 1[\s\S]*?\n(\|[\s\S]*?)(?=\n##|\n---|$)/i);
-    const table2Match = markdown.match(/TABLE 2[\s\S]*?\n(\|[\s\S]*?)(?=\n##|\n---|$)/i);
-    const table3Match = markdown.match(/TABLE 3[\s\S]*?\n(\|[\s\S]*?)(?=\n##|\n---|$)/i);
+    // Hỗ trợ cả heading tiếng Anh (TABLE 1/2/3) và tiếng Việt (BẢNG 1/2/3)
+    const sections = markdown.split(/\n(?=##\s*)/i);
 
-    const table1 = table1Match ? parseSingleTable(table1Match[1]) : [];
-    const table2 = table2Match ? parseSingleTable(table2Match[1]) : [];
-    const table3 = table3Match ? parseSingleTable(table3Match[1]) : [];
+    const pickSectionTable = (index: 1 | 2 | 3): string[][] => {
+        const section = sections.find((s) =>
+            new RegExp(`##\\s*(TABLE|BẢNG)\\s*${index}\\b`, "i").test(s)
+        );
+
+        return section ? parseSingleTable(section) : [];
+    };
+
+    const table1 = pickSectionTable(1);
+    const table2 = pickSectionTable(2);
+    const table3 = pickSectionTable(3);
 
     return { table1, table2, table3 };
 }
 
 /**
  * Chuyển đổi markdown tables sang Excel với format đặc biệt
- * TABLE 1 (L-N) ứng với V
- * TABLE 2 (L-Mx) ứng với R
- * TABLE 3 (L-Qx) ứng với H
+ * TABLE 1 (L-N) ứng với N
+ * TABLE 2 (L-Mx/L-My) ứng với moment
+ * TABLE 3 (L-Qx/L-Qy) ứng với shear
  */
 export function markdownToExcel(markdown: string, config: ExcelConfig): Uint8Array | null {
     const { table1, table2, table3 } = extractTables(markdown);
@@ -69,9 +75,8 @@ export function markdownToExcel(markdown: string, config: ExcelConfig): Uint8Arr
         return null;
     }
 
-    // Lấy headers (X1, X2, ...) và Y-labels (Y1, Y2, ...)
+    // Lấy headers (X1, X2, ...)
     const xHeaders = table1[0].slice(1); // Bỏ cột "Axis"
-    const yLabels = table1.slice(1).map(row => row[0].replace(/\*\*/g, '').trim());
 
     // Tạo workbook
     const wb = XLSX.utils.book_new();
@@ -108,51 +113,34 @@ export function markdownToExcel(markdown: string, config: ExcelConfig): Uint8Arr
     };
 
     // Xác định các section cần thêm dựa vào config
-    const vMapping = config.V?.trim();
-    const rMapping = config.R?.trim();
-    const hMapping = config.H?.trim();
+    const nMapping = config.N?.trim();
+    const momentMapping = config.moment?.trim();
+    const shearMapping = config.shear?.trim();
 
-    // Mapping: V -> TABLE 1 (N), R -> TABLE 2 (Mx), H -> TABLE 3 (Qx)
+    // Mapping: N -> TABLE 1, moment -> TABLE 2, shear -> TABLE 3
     
     let isFirst = true;
     
-    // Thêm section theo case
-    if (config.case === "Y" || config.case === "Cả 2") {
-        // Section N (từ TABLE 1)
-        if (vMapping && vMapping !== "null") {
-            addSection(vMapping, table1, isFirst);
-            isFirst = false;
-        }
-        
-        // Section Mx (từ TABLE 2)
-        if (rMapping && rMapping !== "null") {
-            addSection(rMapping, table2, isFirst);
-            isFirst = false;
-        }
-        
-        // Section Qx (từ TABLE 3)
-        if (hMapping && hMapping !== "null") {
-            addSection(hMapping, table3, isFirst);
-            isFirst = false;
-        }
-    }
+    // Thêm section theo case (tránh duplicate khi case = "Cả 2")
+    const shouldExportY = config.case === "Y" || config.case === "Cả 2";
+    const shouldExportX = config.case === "X" || config.case === "Cả 2";
 
-    if (config.case === "X" || config.case === "Cả 2") {
+    if (shouldExportY || shouldExportX) {
         // Section N (từ TABLE 1)
-        if (vMapping && vMapping !== "null") {
-            addSection(vMapping, table1, isFirst);
+        if (nMapping && nMapping !== "null") {
+            addSection(nMapping, table1, isFirst);
             isFirst = false;
         }
         
         // Section Mx (từ TABLE 2)
-        if (rMapping && rMapping !== "null") {
-            addSection(rMapping, table2, isFirst);
+        if (momentMapping && momentMapping !== "null") {
+            addSection(momentMapping, table2, isFirst);
             isFirst = false;
         }
         
         // Section Qx (từ TABLE 3)
-        if (hMapping && hMapping !== "null") {
-            addSection(hMapping, table3, isFirst);
+        if (shearMapping && shearMapping !== "null") {
+            addSection(shearMapping, table3, isFirst);
             isFirst = false;
         }
     }
